@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package ahwai;
+
+// ─── Extract Service ────────────────────────────────────────────────────────
+// Receives a file path, returns raw extracted text from the document.
+service ExtractService {
+  rpc ExtractFile (ExtractRequest) returns (ExtractResponse);
+}
+
+message ExtractRequest {
+  string file_path = 1;
+}
+
+message ExtractResponse {
+  string extracted_text = 1;
+  string status         = 2;  // "success" | "error"
+  string error_message  = 3;
+}
+
+// ─── Summarize Service ──────────────────────────────────────────────────────
+// Receives raw extracted text, returns a structured AI-generated summary.
+service SummarizeService {
+  rpc SummarizeClaim (SummarizeRequest) returns (SummarizeResponse);
+}
+
+message SummarizeRequest {
+  string extracted_text = 1;
+}
+
+message SummarizeResponse {
+  string claim_id           = 1;
+  string summarized_content = 2;
+  string original_content   = 3;
+  string status             = 4;  // "success" | "error"
+  string error_message      = 5;
+}
+
+// ─── Analyze Service ────────────────────────────────────────────────────────
+// Compares summarized claim against historical records, returns confidence score + routing.
+service AnalyzeService {
+  rpc AnalyzeClaim (AnalyzeRequest) returns (AnalyzeResponse);
+}
+
+message AnalyzeRequest {
+  string claim_id           = 1;
+  string summarized_content = 2;
+  string original_content   = 3;
+}
+
+message AnalyzeResponse {
+  string          claim_id          = 1;
+  string          matched_record_id = 2;
+  int32           confidence_score  = 3;
+  string          status            = 4;  // "success" | "mismatch" | "error"
+  string          queue             = 5;  // "success_queue" | "review_queue"
+  repeated string mismatched_fields = 6;
+  string          reason            = 7;
+  string          error_message     = 8;
+}
+
+// ─── Gateway Service ────────────────────────────────────────────────────────
+// Single entry-point that orchestrates Extract → Summarize → Analyze → Notify.
+// This is the only endpoint the Node.js backend calls.
+service GatewayService {
+  rpc ProcessClaim (ProcessClaimRequest) returns (ProcessClaimResponse);
+}
+
+message ProcessClaimRequest {
+  string file_path = 1;
+}
+
+message ProcessClaimResponse {
+  string          claim_id          = 1;
+  string          matched_record_id = 2;
+  int32           confidence_score  = 3;
+  string          status            = 4;
+  string          queue             = 5;
+  repeated string mismatched_fields = 6;
+  string          reason            = 7;
+  string          pipeline_status   = 8;  // "completed" | "error"
+  string          error_message     = 9;
+}
+
+// ─── Notify Service ─────────────────────────────────────────────────────────
+// Called by GatewayService as a fire-and-forget step after analysis completes.
+// Server-side is implemented by the ASMBEL notification-service (Node.js).
+//
+// To activate after adding this service, regenerate stubs:
+//   python -m grpc_tools.protoc --python_out=generated --grpc_python_out=generated \
+//          -I protos protos/ahw_ai.proto
+service NotifyService {
+  rpc SendClaimNotification (ClaimNotificationRequest) returns (ClaimNotificationResponse);
+}
+
+message ClaimNotificationRequest {
+  string          claim_id          = 1;
+  int32           confidence_score  = 2;
+  string          queue             = 3;  // "success_queue" | "review_queue"
+  string          matched_record_id = 4;
+  string          reason            = 5;
+  repeated string mismatched_fields = 6;
+}
+
+message ClaimNotificationResponse {
+  string status        = 1;  // "sent" | "error"
+  string error_message = 2;
+}
